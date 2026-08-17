@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<div th:replace="~{blog/header :: header}"></div>
+<body>
+<div th:replace="~{blog/header ::navbar}"></div>
+<br/>
+<div class="container">
+    <div class="row">
+        <div class="col-12 col-md-9">
+            <div th:if="${#lists.isEmpty(postsResponse)}" class="alert alert-secondary">
+                No posts found.
+            </div>
+            <div th:each="post : ${postsResponse}">
+                <div class="card mb-3">
+                    <div class="card-header">
+                        <h3>
+                            <a th:href="@{/post/{postUrl}(postUrl=${post.url})}"
+                            th:text="${post.title}">
+                            </a>
+                        </h3>
+                        <div>
+                            <strong th:text="${#temporals.format(post.createdOn,'dd MMMM YYYY')}">
+                            </strong>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <span th:text="${post.shortDescription}"></span>
+                        <br/>
+                        <a th:href="@{/post/{postUrl}(postUrl=${post.url})}">Read More</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-md-3 mt-3 mt-md-0">
+            <div th:replace="~{blog/search :: search}"></div>
+        </div>
+    </div>
+
+</div>
+
+</body>
+</html>

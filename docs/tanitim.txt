@@ -1,0 +1,144 @@
+BLOGAPP - LAYIHE TANITIMI
+==========================
+(Bu sened layiheni bir GPT modeline tanitmaq ucun hazirlanmisdir. Butun mueyyen olunmus fayllar oxunaraq analiz edilib.)
+
+1. LAYIHE NEDIR
+----------------
+BlogApp - Spring Boot 3 ve Thymeleaf uzerinde qurulmus, server-side render edilen (SSR) bir blog/veb tetbiqidir.
+Iki rollu istifadeci sistemi var: ROLE_ADMIN ve ROLE_GUEST. Istifadeciler qeydiyyatdan kecib daxil olur, blog yazilari (post) yaradir, redakte edir, silir ve bu yazilara serh (comment) yazila bilir. Sayta giris etmeyen (unauthorized) istifadecilar de yazilari oxuya ve axtara bilir.
+
+Bu, tekmilesdirme kursu cercivesinde hazirlanmis tehsil meqsedli bir layihedir (README-de qeyd olunub).
+
+2. TEXNOLOJI STEK
+------------------
+- Dil: Java 17
+- Framework: Spring Boot 3.1.1
+  - Spring Web (MVC)
+  - Spring Data JPA (Hibernate)
+  - Spring Security (form-based login, BCrypt sifreleme)
+  - Spring Validation (Jakarta Validation - @NotEmpty, @Email ve s.)
+  - Spring Boot DevTools
+- Sablon movqu (View layer): Thymeleaf + Bootstrap CSS
+- Melumat bazasi: PostgreSQL (JDBC + Hibernate PostgreSQL dialekti)
+- Build alati: Maven (pom.xml, mvnw wrapper)
+- Kod qisaltma: Lombok (@Getter/@Setter/@Builder ve s.)
+- Zenginlesdirilmis metn redaktoru: CKEditor 5 (post icerigi ucun, README-de qeyd olunub)
+- Test: spring-boot-starter-test (JUnit, Mockito), spring-security-test, H2 (in-memory test DB) - 35 test (unit + MockMvc inteqrasiya testleri)
+
+3. QOVLUQ STRUKTURU
+--------------------
+src/main/java/com/blog/blog/
+  BlogApplication.java          - Spring Boot giris nöqtesi (main metod)
+  config/
+    WebSpringSecurity.java      - Spring Security konfiqurasiyasi (filter chain, login/logout qaydalari)
+  controller/
+    AuthController.java         - qeydiyyat ve login sehifeleri
+    BlogController.java         - public blog sehifeleri (siyahi, tek post, axtaris)
+    PostController.java         - admin panelde post CRUD ve serh idareetmesi
+    CommentController.java      - serh yazma
+  dto/
+    PostDto.java, CommentDto.java, RegistrationDto.java
+  entity/
+    User.java, Role.java, Post.java, Comment.java
+  mapper/
+    PostMapper.java, CommentMapper.java   - Entity <-> DTO cevrilmesi
+  repository/
+    UserRepository.java, RoleRepository.java, PostRepository.java, CommentRepository.java  - Spring Data JPA repolari
+  security/
+    CustomUserDetailsService.java - Spring Security ucun istifadeci yuklenmesi (email ile)
+  service/ + service/impl/
+    PostService, CommentService, UserService ve onlarin implementasiyalari - biznes mentiqi
+  util/
+    ROLE.java                   - ROLE_ADMIN / ROLE_GUEST enum
+    SecurityUtils.java          - autentifikasiya olunmus istifadecinin melumatlarina statik girish
+
+src/main/resources/
+  application.properties        - DB baglantisi ve JPA ayarlari
+  templates/
+    login.html, register.html
+    blog/                       - public sehifeler (view_posts, blog_post, search, header)
+    admin/                      - admin panel sehifeleri (posts, create_post, edit_post, view_post, comments, header)
+
+4. MELUMAT MODELI (ENTITY-LER ve ELAQELER)
+-------------------------------------------
+User (users cedveli)
+  - id, name, email (unikal), password (BCrypt ile hash-lenmis)
+  - roles: User <-> Role arasinda Many-to-Many elaqe, "user_roles" junction cedveli vasitesile (EAGER fetch)
+
+Role (roles cedveli)
+  - id, name (meselen "ROLE_ADMIN", "ROLE_GUEST")
+  - users: Role terefinden geri-baglanti (mappedBy)
+
+Post (posts cedveli)
+  - id, title, url (SEO-friendly slug, basliqdan avtomatik yaradilir), content (TEXT), shortDescription
+  - createdOn / updatedOn: @CreationTimestamp / @UpdateTimestamp ile avtomatik doldurulur
+  - createdBy: Post -> User Many-to-One elaqesi (her post 1 istifadeci terefinden yaradilir)
+  - comments: Post -> Comment One-to-Many elaqesi, CascadeType.REMOVE (post silinende serhler de silinir)
+
+Comment (comments cedveli)
+  - id, name, email, content (TEXT), createdOn/updatedOn
+  - post: Comment -> Post Many-to-One elaqesi
+
+5. TEHLUKESIZLIK (SPRING SECURITY)
+------------------------------------
+- Autentifikasiya: form-based login (/login), uğurlu girisden sonra /admin/posts sehifesine yonlendirir
+- Sifreler: BCryptPasswordEncoder ile hash-lenerek saxlanilir
+- CSRF qorunmasi AKTIVDIR (butun form-larda th:action vasitesile avtomatik CSRF token elave olunur; delete emeliyyatlari POST form-lara cevrilib)
+- Icaze qaydalari (WebSpringSecurity.java):
+  - /resources/**, /error, /register/**, / , /post/**, /page/search, /*/comments (POST) - hamiya aciqdir (permitAll)
+  - /admin/** - yalniz ROLE_ADMIN ve ya ROLE_GUEST rolu olan istifadecilere aciqdir
+  - qalan her sey - autentifikasiya teleb edir
+- ROLE_ADMIN butun istifadecilerin post/serhlerini gore, redakte ede ve silme bilir; ROLE_GUEST YALNIZ OZ yazilarini/serhlerini idare ede biler - bu, servis qatinda (PostServiceImpl/CommentServiceImpl) sahiblik yoxlamasi ile tetbiq olunur (basqasinin post ID-sini birbasa URL-e yazmaqla erisim cehdi 403 qaytarir)
+- Registration zamani yeni istifadeciye avtomatik ROLE_GUEST verilir (evvelki versiyada sehven ROLE_ADMIN verilirdi)
+- Tetbiq ilk defe islediyinde DataInitializer.java ROLE_ADMIN/ROLE_GUEST rollarini ve bir default admin hesabi yaradir (bax: bolme 8)
+
+6. ESAS ISTIFADECI SENARILERI (USE CASE-LER)
+-----------------------------------------------
+Public terefdeki (autentifikasiyasiz) axin:
+  1. Istifadeci "/" unvanina daxil olur -> butun postlarin siyahisini gorur (BlogController.viewBlogPosts)
+  2. Bir posta klik edir -> /post/{postUrl} -> tek postu ve serh yazma formasini gorur
+  3. Serh yazir -> CommentController.createComment -> serh mueyyen post-a baglanir
+  4. Axtaris apara biler -> /page/search?query=...
+
+Qeydiyyat ve giris:
+  1. /register -> RegistrationDto ile form doldurulur (ad, soyad, email, sifre - minimum 6 simvol)
+  2. Email unikalliq yoxlanilir, sifre BCrypt ile hash-lenir, avtomatik ROLE_GUEST rolu tekin edilir (UserServiceImpl.saveUser)
+  3. /login -> Spring Security formLogin vasitesile giris
+
+Admin panel (giris etmis istifadeci):
+  1. /admin/posts -> ROLE_ADMIN butun postlari, GUEST yalniz oz postlarini gorur
+  2. /admin/posts/newpost -> yeni post yaratma formasi
+  3. /admin/posts/{postId}/edit -> post redakte etme
+  4. /admin/posts/{postId}/delete -> post silme (elaqeli serhler de kaskad silinir)
+  5. /admin/posts/comments -> serhlerin idareedilmesi, /admin/posts/comments/{commentId} -> serh silme
+
+7. TARIXCE: TAPILAN VE DUZELDILEN KRITIK BUQLAR (2026-08-17 audit)
+----------------------------------------------------------------------
+Layihe FINAL PROJECT seviyyesine getirilerken hem statik review, hem de real Postgres/real HTTP request-lerle testler neticesinde asagidaki, tetbiqi praktiki olaraq ise yaramaz eden buglar tapilib ve duzeldilib:
+
+- Registration hec vaxt ISLEMIRDI: Role cedveli bos idi (findByName("ROLE_ADMIN") -> null -> NPE); duzeldildi: DataInitializer.java ile rollar ve default admin avtomatik yaradilir.
+- User.roles-de cascade=CascadeType.ALL, artiq movcud (persisted) Role-u yeniden persist etmeye calisdigi ucun "detached entity passed to persist" xetasi verirdi - HER qeydiyyat cehdi bu sebebden ugursuz olurdu.
+- Post/Comment.content sahelerinde @Lob annotasiyasi Hibernate 6 + PostgreSQL-de bu sahelerin JDBC Large Object (CLOB) kimi oxunmasina sebeb olurdu - "large object may not be used in autocommit mode" xetasi ile serh elave etme kimi axinlar 500 xetasi verirdi.
+- CommentRepository.findCommentByPost native SQL-inde INNER JOIN-un ON serti yox idi - GUEST-in "menim serhlerim" sehifesi SQL syntax xetasi ile chokurdu.
+- Security qaydalarinda /page/search ve /*/comments (POST) permitAll siyahisinda yox idi - anonim istifadecilerin axtaris ve serh yazmasi mumkun deyildi (login-e yonlendirilirdiler).
+- /error endpoint-i de permitAll-da yox idi - buna gore anonim istifadeci hansisa xeta ile (meselen movcud olmayan post) qarsilassa, duzgun 404 evezine login sehifesine yonlendirilirdi.
+- PostController.posts() view adini basinda "/" ile qaytarirdi ("/admin/posts") - real Tomcat-da template tapilmirdi (500 xetasi), lakin bu test muhitinde gizli qalirdi.
+- IDOR: GUEST istifadecisi basqasinin post/serh ID-sini birbasa URL-e yazmaqla onu redakte/silme/baxma bilirdi - servis qatinda sahiblik yoxlamasi elave edildi (403 qaytarir).
+- Admin basqasinin post-unu redakte edende createdBy sessiz sekilde admin-e deyisirdi - duzeldildi, orijinal muellif saxlanilir.
+- Eyni basliqli (title) postlar eyni URL slug-a sahib olub bir-birini ezirdi - avtomatik unikal slug (-2, -3, ...) elave edildi.
+- Blog sehifesindeki "Read More" linki tamamen qirilib idi (th:text child content-i yeyirdi + seh url template-i).
+- delete emeliyyatlari GET link ile edilirdi - POST form-a cevrildi (CSRF-e uygun, tesadufi klik/crawler-den qorunmali).
+
+8. LAYIHENI YERLI OLARAQ ISLETMEK
+------------------------------------
+Teleb olunanlar: Java 17, PostgreSQL (5432 portunda, "postgres" bazasi)
+1. DB baglantisi env deyisenleri ile idare olunur: DB_URL, DB_USERNAME, DB_PASSWORD (defolt deyerler application.properties-de local Postgres ucundur)
+2. `./mvnw spring-boot:run` (ve ya `mvnw.cmd spring-boot:run` Windows-da)
+3. Tetbiq default olaraq http://localhost:8080 unvaninda islek dusur
+4. spring.jpa.hibernate.ddl-auto=update oldugundan cedveller avtomatik yaradilir/yenilenir
+5. Ilk startup-da DataInitializer avtomatik ROLE_ADMIN/ROLE_GUEST rollarini ve bir default admin hesabi yaradir: admin@blog.com / Admin123! (env: ADMIN_EMAIL, ADMIN_PASSWORD ile deyisdirile biler)
+6. Testleri ishe salmaq: `./mvnw test` (H2 in-memory DB ile, real Postgres teleb etmir)
+
+9. GPT-YE TEQDIM ETMEK UCUN QISA XULASE
+-------------------------------------------
+"Bu, Spring Boot 3 + Thymeleaf ile yazilmis, PostgreSQL istifade eden ROLE_ADMIN/ROLE_GUEST rollu bir blog CMS-idir. Istifadeciler qeydiyyatdan kecib post yaradir, redakte edir, silir; qonaqlar postlari oxuyub serh yaza bilir. Spring Security form-based login ile isleyir, sifreler BCrypt ile hash-lenir. Melumat modeli: User <-> Role (Many-to-Many), Post -> User (Many-to-One), Post -> Comment (One-to-Many, kaskad silme). Layihe kicik/orta olcude, tek-modul Maven layihesidir, elave frontend framework yoxdur (Thymeleaf SSR + Bootstrap)."
